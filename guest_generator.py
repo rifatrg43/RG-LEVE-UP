@@ -656,11 +656,11 @@ class AccountGenerator:
         session: Optional[requests.Session] = None,
         custom_password: Optional[str] = None,
         output_filename: Optional[str] = None,
-        active_mode: bool = False,  # Non-Active = fast (no GetLoginData round-trip)
+        active_mode: bool = True,
     ) -> Optional[Dict[str, Any]]:
         """
         Creates one Free Fire Guest account.
-        Defaults to Non-Active mode (active_mode=False) for ultra-fast generation. Set active_mode=True for full in-game activation.
+        Defaults to Active mode (active_mode=True) for full OB55 in-game initialization.
         """
         api = GarenaClient(session)
 
@@ -891,50 +891,47 @@ class AccountGenerator:
         count: int = 4,
         region: str = "BD",
         prefix: str = "RIFAT",
-        active_mode: bool = False,  # Non-Active = fast (no GetLoginData round-trip)
+        active_mode: bool = True,
         callback=None,
-        max_workers: int = 4,
     ) -> List[Dict[str, Any]]:
         """
-        Generate multiple accounts in PARALLEL (Default: 4, RIFAT prefix, Non-Active = fast).
-        Uses ThreadPoolExecutor for maximum speed — multiple accounts at once.
+        Generate multiple accounts concurrently (Default: 4 accounts, RIFAT prefix).
+        Uses ThreadPoolExecutor for maximum speed.
         """
-        import threading
         results: List[Dict[str, Any]] = []
-        lock = threading.Lock()
-        done_count = [0]
-
         if callback:
             mode_label = "Active" if active_mode else "Non-Active"
-            callback(f"🚀 Initializing RG {mode_label} Guest Generation ({count} accounts, {min(max_workers,count)} parallel, Region: {region})...")
+            callback(f"🚀 Initializing RG {mode_label} Guest Generation ({count} accounts, Region: {region})...")
 
         def _gen_one(idx):
-            import requests as _req
-            session = _req.Session()
-            acc = cls.create_one(region=region, prefix=prefix, active_mode=active_mode, session=session)
+            acc = cls.create_one(region=region, prefix=prefix, active_mode=active_mode)
             if not acc:
-                acc = cls.create_one(region=region, prefix=prefix, active_mode=active_mode, session=session)
-            with lock:
-                done_count[0] += 1
-                cur = done_count[0]
-                if acc:
-                    results.append(acc)
-                    if callback:
-                        callback(f"✅ [{cur}/{count}] Created: {acc.get('name')} | UID: {acc.get('uid')} | {acc.get('status','')}")
-                else:
-                    if callback:
-                        callback(f"⚠️ [{cur}/{count}] Failed")
+                # retry once on fail
+                acc = cls.create_one(region=region, prefix=prefix, active_mode=active_mode)
+            return idx, acc
 
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-        with ThreadPoolExecutor(max_workers=min(max_workers, count)) as ex:
-            futs = [ex.submit(_gen_one, i) for i in range(1, count + 1)]
-            for f in as_completed(futs):
-                try: f.result()
-                except Exception: pass
+        workers = min(count, 4)  # max 4 concurrent threads
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(_gen_one, i): i for i in range(1, count + 1)}
+            for future in as_completed(futures):
+                try:
+                    idx, acc = future.result()
+                    if acc:
+                        results.append(acc)
+                        if callback:
+                            callback(f"✅ [Account {idx}/{count}] Created: {acc.get('name')} | UID: {acc.get('uid')} | Status: {acc.get('status')}")
+                    else:
+                        if callback:
+                            callback(f"⚠️ [Account {idx}/{count}] Generation failed after retry")
+                except Exception as ex:
+                    if callback:
+                        callback(f"⚠️ [Account] Error: {ex}")
 
         if callback:
             callback(f"🎉 Generated {len(results)}/{count} RG accounts successfully.")
         return results
+
+
 if __name__ == "__main__":
     print("=" * 60)
     print("  RG BR RANK GLORY — GUEST ACCOUNT GENERATOR")
