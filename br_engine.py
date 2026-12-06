@@ -3220,13 +3220,13 @@ DEVICES_FILE = os.path.join(CURRENT_DIR, "devices.json")
 CLAN_STATE_FILE = os.path.join(CURRENT_DIR, "clan_state.json")
 GLORY_FILE = os.path.join(CURRENT_DIR, "glory.json")
 TEAMS_DIR = os.path.join(CURRENT_DIR, "teams")
-TOKEN_CACHE_TTL = 1200
+TOKEN_CACHE_TTL = 3600  # 1 hour cache — no unnecessary re-login
 
-START_MATCH_INTERVAL    = 0.05
-NEW_MATCH_DELAY         = 0.05     # LW FLOW style: 6s offline -> reload token -> next match
+START_MATCH_INTERVAL    = 0.01   # ULTRA FAST
+NEW_MATCH_DELAY         = 0.01   # ULTRA FAST     # LW FLOW style: 6s offline -> reload token -> next match
 MAX_CONCURRENT_MATCHES  = 0       # 0 = unlimited, no cap at all
 MAX_MATCH_DURATION      = 1500    # 25m max safety cap per UDP match
-MATCH_IDLE_TIMEOUT      = 20.0  # keep UDP alive until match completes & server awards EXP/Glory
+MATCH_IDLE_TIMEOUT      = 6.0   # ULTRA FAST: match ends, next starts immediately
 EXP_REFRESH_INTERVAL    = 30.0
 EXP_REFRESH_AFTER_MATCH_DELAY = 4.0
 MAX_CONSECUTIVE_PARSE_FAILURES = 5
@@ -3236,8 +3236,8 @@ NON_MATCH_RECONNECT_DELAY      = 0.5
 BR_MODE_ID             = 1
 BR_MAP_ID              = 1
 
-ANTI_AFK_MIN_INTERVAL  = 1.8
-ANTI_AFK_MAX_INTERVAL  = 3.5
+ANTI_AFK_MIN_INTERVAL  = 0.8   # FASTER FIRE
+ANTI_AFK_MAX_INTERVAL  = 1.5   # FASTER FIRE
 
 MATCH_SEARCH_TIMEOUT   = 90.0
 MATCH_WATCHDOG_CHECK   = 15.0
@@ -3568,7 +3568,7 @@ def _gen_one_account(ver, ob, host):
     sfx = ''.join(random.choices(string.ascii_lowercase + string.digits, k=4))
     tag = GEN_NAME_PREFIX.strip().rstrip("_")   # "RIFAT"
     candidates = [
-        f"{tag}_{sfx}",      # RIFAT1e47   direct ye (server accept karta hai)
+        f"{tag}{sfx}",       # RIFATxxxx — primary (no underscore, server accepts)
         f"{tag}{sfx}",       # RIFAT1e47   (fallback)
         f"vai_{sfx}",        # fallback (proven)
     ]
@@ -5027,7 +5027,7 @@ BR_HEX = (
 async def start_game_battle_royale(region, client_version, writer, key, iv):
     packet = bytes.fromhex(BR_HEX)
     try:
-        proto = FYTFF_pb2.StartMatch(); proto.ParseFromString(packet)
+        proto = thunderFF_pb2.StartMatch(); proto.ParseFromString(packet)
         if hasattr(proto.main, 'region_list') and len(proto.main.region_list) > 0:
             proto.main.region_list[0].region = region
             if len(proto.main.region_list) > 1: proto.main.region_list[1].region = region
@@ -7382,15 +7382,15 @@ async def account_loop_guest(uid, password, region_override=None, clan_override=
             ad = await process_account_uid_pass(uid, password, region_hint=region_override)
             if ad == "BANNED":
                 # NO BAN STOP — retry after delay (জীবনেও বন্ধ হবে না)
-                print_error(f"[WARN] Account {uid} ban signal — retrying 30s (NO STOP)")
+                print_error(f"[WARN] Account {uid} ban signal — retrying 2s (BAN HOME AMR DOSH NAI — NO STOP)")
                 try: bot_state.update_status(str(uid), "RECONNECTING")
                 except Exception: pass
-                await asyncio.sleep(30); continue
+                await asyncio.sleep(2); continue  # ban signal — fast retry, no stop
             if not ad:
-                print_error(f"Login failed {uid}, retry 15s")
+                print_error(f"Login failed {uid}, retry 5s")
                 try: bot_state.update_status(str(uid), "ERROR")
                 except Exception: pass
-                await asyncio.sleep(15); continue
+                await asyncio.sleep(5); continue
             if region_override:
                 ad['region'] = region_override
             if ad.get('account_id'):
@@ -7405,8 +7405,8 @@ async def account_loop_guest(uid, password, region_override=None, clan_override=
                     auth_uid=str(uid),
                 )
             await run_account_worker(ad, uid, group_id=group_id)
-            print_warning(f"Session end {uid}, reconnect 3s")
-            await asyncio.sleep(3)
+            print_warning(f"Session end {uid}, reconnect 0.5s")
+            await asyncio.sleep(0.5)
         except asyncio.CancelledError:
             print_warning(f"Worker {uid} stopped")
             try: bot_state.update_status(str(uid), "OFFLINE")
@@ -7423,7 +7423,7 @@ async def account_loop_token(token):
             ad = await process_account_token(token)
             if not ad:
                 print_error("Login token fail, retry 15s")
-                await asyncio.sleep(15); continue
+                await asyncio.sleep(5); continue
             acc_id = str(ad['account_id'])
             await run_account_worker(ad, acc_id)
             await asyncio.sleep(3)
